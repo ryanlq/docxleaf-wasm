@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>docxleaf-wasm · DOCX → Document AST</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --panel2: #1d2740; --line: #2a3854;
+    --fg: #dbe4f5; --dim: #8ea0c0; --accent: #5b9dff; --accent2: #7ee0b0;
+    --err: #ff8080;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--bg); color: var(--fg); min-height: 100vh;
+  }
+  header { padding: 20px 24px 8px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header h1 span { color: var(--accent); }
+  header p { margin: 4px 0 0; color: var(--dim); font-size: 13px; }
+  main { padding: 12px 24px 40px; max-width: 1080px; margin: 0 auto; }
+
+  #drop {
+    border: 2px dashed var(--line); border-radius: 12px; padding: 28px;
+    text-align: center; color: var(--dim); cursor: pointer; margin: 12px 0 16px;
+    transition: .15s; background: var(--panel);
+  }
+  #drop.drag { border-color: var(--accent); color: var(--fg); background: var(--panel2); }
+  #drop b { color: var(--fg); }
+  #drop input { display: none; }
+
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  button {
+    background: var(--accent); color: #08101f; border: 0; border-radius: 8px;
+    padding: 8px 18px; font-weight: 600; cursor: pointer; font-size: 14px;
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: var(--panel2); color: var(--fg); border: 1px solid var(--line); }
+  #status { color: var(--dim); align-self: center; font-size: 13px; }
+  #status.err { color: var(--err); }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button { padding: 6px 14px; font-size: 13px; }
+  .tabs button.on { background: var(--accent2); color: #06251a; }
+
+  .pane { display: none; }
+  .pane.on { display: block; }
+  pre {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; overflow: auto; max-height: 65vh; margin: 0;
+    font: 12.5px/1.55 Consolas, "Cascadia Code", monospace; white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .kv { color: var(--dim); }
+  footer { color: var(--dim); font-size: 12px; padding: 0 24px 30px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>docxleaf<span>-wasm</span> · DOCX → Document AST</h1>
+  <p>Rust DOCX 解析器编译为 WebAssembly，在浏览器本地解析 .docx（也支持 .doc），无需上传服务器。</p>
+</header>
+
+<main>
+  <div id="drop">
+    <b>点击选择或拖入 .docx / .doc 文件</b><br>
+    <span>解析完全在你的浏览器里完成</span>
+    <input id="file" type="file" accept=".docx,.doc">
+  </div>
+
+  <div class="row">
+    <button id="btnAst" disabled>解析为 AST</button>
+    <button id="btnMd" class="ghost" disabled>渲染 Markdown</button>
+    <span id="status"></span>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="ast" class="on">Document AST (JSON)</button>
+    <button data-tab="md">Markdown</button>
+  </div>
+
+  <section id="pane-ast" class="pane on"><pre id="outAst">尚未解析</pre></section>
+  <section id="pane-md" class="pane"><pre id="outMd">尚未渲染</pre></section>
+</main>
+
+<footer>
+  上游：<a href="https://github.com/mathbook3948/docxleaf" target="_blank">mathbook3948/docxleaf</a>（MIT OR Apache-2.0）·
+  AST 字段为 camelCase，块内变体名即节点类型（Paragraph / Table / Math / …）
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

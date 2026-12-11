@@ -1,0 +1,24 @@
+[package]
+name = "docxleaf"
+description = "Reads DOCX files into Markdown: fast, light, and safe on untrusted files"
+version = "0.1.6"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/docxleaf"
+keywords = ["docx", "word", "markdown", "ooxml", "text-extraction"]
+categories = ["parser-implementations", "text-processing"]
+include = ["src/**/*", "!src/**/*.test.rs", "!src/fixture.rs", "examples/**/*", "LICENSE-*", "/README.md", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[dependencies]
+quick-xml = "0.42.0"
+miniz_oxide = "0.9.1"
+serde = { version = "1", features = ["derive"] }
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]

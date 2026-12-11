@@ -1,0 +1,13 @@
+<!-- page 1 -->
+
+This is a sample word document. It has two pages, but no headers or footers.
+
+# HEADING TEXT
+
+More on page one
+
+End of page 1
+
+<!-- page 2 -->
+
+This is page two. It also lacks headers and footers.
