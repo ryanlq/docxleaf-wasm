@@ -1,5 +1,5 @@
 // Browser demo: parse a local .docx into the Document AST via docxleaf-wasm.
-import init, { docx_to_ast, docx_to_markdown, version } from './pkg/docxleaf_wasm.js';
+import init, { docx_to_ast, docx_to_markdown_with_options, version } from './pkg/docxleaf_wasm.js';
 
 await init();
 
@@ -61,7 +61,12 @@ $('btnMd').addEventListener('click', () => {
   setStatus('渲染中…');
   try {
     const t0 = performance.now();
-    const md = docx_to_markdown(bytes);
+    const md = docx_to_markdown_with_options(bytes, {
+      imageStrategy: 'embedded',   // 图片转 base64，独立可显示
+      emitMathBlocks: false,       // 数学块降级为纯文本
+      trim: true,
+      normalizeLigatures: true,
+    });
     const ms = (performance.now() - t0).toFixed(1);
     outMd.textContent = md;
     setStatus(`渲染完成：${md.length} 字符 · ${ms} ms`);
