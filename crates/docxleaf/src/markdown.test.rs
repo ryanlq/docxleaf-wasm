@@ -96,7 +96,7 @@ fn doc(blocks: Vec<Block>) -> Document {
 }
 
 fn render(document: &Document) -> String {
-    super::render(document).text
+    super::render(document, crate::options::RenderFlags::default()).text
 }
 
 fn render_blocks(blocks: Vec<Block>) -> String {
@@ -1026,7 +1026,7 @@ fn an_image_inside_a_link_renders_in_the_link_text() {
 fn a_merged_cell_renders_once_however_many_rows_it_covers() {
     let mut rows = vec![row(vec![spanning("North", 1, 2001), text_cell("a")])];
     rows.extend((0..2000).map(|_| row(vec![text_cell("b")])));
-    let (placements, contents) = placements(&table(rows));
+    let (placements, contents) = placements(&table(rows), crate::options::RenderFlags::default());
     assert_eq!(contents.len(), 2002);
     assert_eq!(placements.len(), 4002);
     assert_eq!(
@@ -1483,7 +1483,7 @@ fn a_header_part_is_rendered_once_however_many_pages_show_it() {
     let mut renderings = 0usize;
     let mut running = Running::new(&blocks, |blocks| {
         renderings += 1;
-        render_running(blocks, 0)
+        render_running(blocks, 0, crate::options::RenderFlags::default())
     });
 
     for number in 1..=1000u32 {
@@ -2273,3 +2273,15 @@ fn many_periods_after_a_long_number_render_in_one_pass() {
 
     assert_eq!(output, format!("{text}\n"));
 }
+
+
+#[test]
+
+#[test]
+
+#[test]
+fn tmp_debug4() {
+    let latex = r"\frac{(1)\left(550\times{10}^{-6} \text{mm}\right)}{2.5 \text{mm}}";
+    println!("OUT=[{}]", super::latex_to_plain(latex));
+}
+

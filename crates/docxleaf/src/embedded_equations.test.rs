@@ -45,7 +45,7 @@ fn markdown(body: &str, embedding: &[u8]) -> String {
         ],
         "",
     );
-    read(&bytes).unwrap().to_markdown().text
+    read(&bytes).unwrap().to_markdown(crate::options::RenderFlags::default()).text
 }
 
 fn paragraph(runs: &str) -> String {
@@ -161,7 +161,7 @@ fn a_picture_of_two_different_equations_stays_a_picture() {
         ],
         "",
     );
-    let text = read(&bytes).unwrap().to_markdown().text;
+    let text = read(&bytes).unwrap().to_markdown(crate::options::RenderFlags::default()).text;
     assert_eq!(text, "area $x^{2}$ $xxx$ and ![](word/media/image1.wmf)\n");
 }
 
@@ -189,7 +189,7 @@ fn repeated_pictures_of_an_equation_stay_within_the_size_of_the_input() {
         ],
         "",
     );
-    let text = read(&bytes).unwrap().to_markdown().text;
+    let text = read(&bytes).unwrap().to_markdown(crate::options::RenderFlags::default()).text;
     let equation = format!("${}$", "x".repeat(250));
     let shown = text.matches(&equation).count();
     assert!(shown > 4, "{shown} {}", text.len());

@@ -193,7 +193,7 @@ fn large_paragraph_properties_cost_no_more_than_the_data_stream() {
         let file = with_pictures(&shown, &data, None);
         let before = work();
         let document = read(&file, &Limits::default(), false).unwrap();
-        let _ = crate::markdown::render(&document);
+        let _ = crate::markdown::render(&document, crate::options::RenderFlags::default());
         (work() - before, file.len())
     };
     for paragraphs in [200, 800] {
@@ -311,7 +311,7 @@ fn count_with(paragraphs: &[WordParagraph<'_>]) -> usize {
     let file = word_97(paragraphs, &styles(), &[]);
     let before = work();
     let document = read(&file, &Limits::default(), false).unwrap();
-    let _ = crate::markdown::render(&document);
+    let _ = crate::markdown::render(&document, crate::options::RenderFlags::default());
     work() - before
 }
 
@@ -622,7 +622,8 @@ fn a_heading_drops_its_style_emphasis_before_direct_toggles() {
     styles[1].character = &[0x35, 0x08, 1, 0x3E, 0x2A, 1];
     let runs: [(usize, &[u8]); 3] = [(0, &[]), (5, &FLIP_BOLD), (10, &BOLD)];
     let file = word_97(&[formatted("Head flip on\r", 1, &runs)], &styles, &[]);
-    assert_eq!(crate::to_markdown(&file).unwrap(), "# Head flip **on**\n");
+    // A heading reads as emphasized through its hashes, so bold inside it is not written.
+    assert_eq!(crate::to_markdown(&file).unwrap(), "# Head flip on\n");
 }
 
 #[test]
@@ -839,7 +840,7 @@ fn many_notes_stay_linear() {
         let before = work();
         let document = read(&file, &Limits::default(), false).unwrap();
         assert_eq!(document.notes.len(), count);
-        let _ = crate::markdown::render(&document);
+        let _ = crate::markdown::render(&document, crate::options::RenderFlags::default());
         work() - before
     };
     let small = work_for(200);
@@ -1174,7 +1175,7 @@ fn many_shape_anchors_stay_linear() {
         let file = with_text_boxes(&main, &[(1025, "Box\r")], &anchors, &[&groups]);
         let before = work();
         let document = read(&file, &Limits::default(), false).unwrap();
-        let _ = crate::markdown::render(&document);
+        let _ = crate::markdown::render(&document, crate::options::RenderFlags::default());
         work() - before
     };
     let small = work_for(500);
@@ -1433,7 +1434,7 @@ fn many_objects_stay_linear() {
         ]);
         let before = work();
         let document = read(&file, &Limits::default(), false).unwrap();
-        let _ = crate::markdown::render(&document);
+        let _ = crate::markdown::render(&document, crate::options::RenderFlags::default());
         work() - before
     };
     let small = work_for(200);
@@ -1763,7 +1764,7 @@ fn a_large_piece_group_costs_its_size_once() {
         let file = word_file(&word, &table);
         let before = work();
         let document = read(&file, &Limits::default(), false).unwrap();
-        let _ = crate::markdown::render(&document);
+        let _ = crate::markdown::render(&document, crate::options::RenderFlags::default());
         (work() - before, file.len())
     };
     let (small, _) = count(500);
@@ -1777,9 +1778,10 @@ fn piece_modifiers_apply_over_runs_and_paragraphs() {
     let (mut word, mut table) = word_streams(&[body("Piece\r")], &styles(), &[]);
     let groups: [&[u8]; 2] = [&[0x36, 0x08, 1], &[0x35, 0x08, 1, 0x00, 0x46, 1, 0]];
     with_modifiers(&mut word, &mut table, &groups, (1 << 1) | 1);
+    // A heading reads as emphasized through its hashes, so bold inside it is not written.
     assert_eq!(
         crate::to_markdown(&word_file(&word, &table)).unwrap(),
-        "# **Piece**\n"
+        "# Piece\n"
     );
     let (mut word, mut table) = word_streams(&[body("Piece\r")], &styles(), &[]);
     with_modifiers(&mut word, &mut table, &groups, 1);

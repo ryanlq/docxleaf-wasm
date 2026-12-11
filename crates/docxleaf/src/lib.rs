@@ -49,7 +49,7 @@ pub use error::Error;
 pub use error::ErrorKind;
 pub use limits::Limits;
 pub use model::Document;
-pub use options::Options;
+pub use options::{ImageStrategy, Options, RenderFlags};
 
 /// Reads a DOCX file and returns its [`Document`] AST without rendering Markdown.
 ///
@@ -77,29 +77,69 @@ pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
 /// Reads a DOCX file and renders it as Markdown within `options`, failing with
 /// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
 pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
+    let flags = RenderFlags {
+        emit_math_blocks: options.emit_math_blocks,
+        image_strategy: options.image_strategy,
+    };
+    // The embed_images builder of the upstream project asks for the same thing as the
+    // Embedded strategy.
+    let embed = options.embed_images
+        || options.image_strategy == ImageStrategy::Embedded;
     if doc::is_word_document(bytes) {
-        let document = doc::read(bytes, &options.limits, options.embed_images)?;
-        let rendered = document.to_markdown();
-        let definitions = pictures::definitions(None, &document.pictures, &rendered.pictures)?;
-        return Ok(with_definitions(rendered.text, &definitions));
+        let document = doc::read(bytes, &options.limits, embed)?;
+        let rendered = document.to_markdown(flags);
+        if embed {
+            let definitions = pictures::definitions(None, &document.pictures, &rendered.pictures)?;
+            return Ok(finalize(rendered.text, &definitions, options));
+        }
+        return Ok(finalize(rendered.text, "", options));
     }
     let mut package = package::Package::open(bytes, &options.limits)?;
     let mut document = body::read(&mut package)?;
-    if options.embed_images {
+    if embed {
         pictures::embed(&mut document, &mut package)?;
     }
-    let rendered = document.to_markdown();
+    let rendered = document.to_markdown(flags);
     let definitions =
         pictures::definitions(Some(&mut package), &document.pictures, &rendered.pictures)?;
-    Ok(with_definitions(rendered.text, &definitions))
+    Ok(finalize(rendered.text, &definitions, options))
 }
 
-fn with_definitions(mut text: String, definitions: &str) -> String {
+/// Applies the text-level options to the rendered Markdown.
+fn finalize(mut text: String, definitions: &str, options: &Options) -> String {
+    if options.normalize_ligatures {
+        text = normalize_ligatures(&text);
+    }
+    if options.trim {
+        let trimmed = text.trim();
+        text = if trimmed.is_empty() {
+            String::new()
+        } else {
+            trimmed.to_string()
+        };
+    }
     if !definitions.is_empty() {
         text.push('\n');
         text.push_str(definitions);
     }
     text
+}
+
+/// Replaces typographic ligatures with the letters they stand for.
+fn normalize_ligatures(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\u{fb00}' => out.push_str("fi"),
+            '\u{fb01}' => out.push_str("fl"),
+            '\u{fb02}' => out.push_str("ff"),
+            '\u{fb03}' => out.push_str("ffi"),
+            '\u{fb04}' => out.push_str("ffl"),
+            '\u{fb05}' | '\u{fb06}' => out.push_str("st"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 #[cfg(test)]

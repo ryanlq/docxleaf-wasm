@@ -30,7 +30,7 @@ fn with_chunks(body: &str, chunks: &[(&str, &str, &[u8])]) -> String {
         .map(|(name, bytes)| (name.as_str(), *bytes))
         .collect();
     let bytes = docx_with_media(body, &[("rels", &relationships)], &media, &types);
-    read(&bytes).unwrap().to_markdown().text
+    read(&bytes).unwrap().to_markdown(crate::options::RenderFlags::default()).text
 }
 
 fn html(markup: &str) -> String {

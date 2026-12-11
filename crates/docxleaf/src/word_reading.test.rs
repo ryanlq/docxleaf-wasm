@@ -3,11 +3,11 @@ use crate::fixture::docx_with;
 use crate::fixture::read;
 
 fn markdown(body: &str) -> String {
-    read(&docx(body)).unwrap().to_markdown().text
+    read(&docx(body)).unwrap().to_markdown(crate::options::RenderFlags::default()).text
 }
 
 fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
-    read(&docx_with(body, parts)).unwrap().to_markdown().text
+    read(&docx_with(body, parts)).unwrap().to_markdown(crate::options::RenderFlags::default()).text
 }
 
 fn run(properties: &str, text: &str) -> String {

@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::mem;
 
 use crate::model::Block;
+use crate::options::ImageStrategy;
+use crate::options::RenderFlags;
 use crate::model::Cell;
 use crate::model::Comment;
 use crate::model::Document;
@@ -70,6 +72,7 @@ enum Kind {
 struct Context {
     mode: Mode,
     indent: usize,
+    flags: RenderFlags,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,18 +222,18 @@ pub(crate) struct Rendered {
     pub(crate) pictures: Vec<usize>,
 }
 
-pub(crate) fn render(document: &Document) -> Rendered {
-    number_pictures(render_text(document))
+pub(crate) fn render(document: &Document, flags: RenderFlags) -> Rendered {
+    number_pictures(render_text(document, flags))
 }
 
-fn render_text(document: &Document) -> String {
+fn render_text(document: &Document, flags: RenderFlags) -> String {
     let mut lists = Layout::for_document(document);
-    let pages = with_parity_blanks(document, body_pages(document, &mut lists));
+    let pages = with_parity_blanks(document, body_pages(document, &mut lists, flags));
     let count = pages.len();
     let infos = page_infos(document, &pages);
     let heading_shift = lists.heading_shift;
     let mut running = Running::new(&document.running, |blocks| {
-        render_running(blocks, heading_shift)
+        render_running(blocks, heading_shift, flags)
     });
     let mut out = Blocks::default();
     let mut body_bytes = 0usize;
@@ -284,7 +287,7 @@ fn render_text(document: &Document) -> String {
         );
     }
     let mut result = out.take();
-    let definitions = render_definitions(document, heading_shift);
+    let definitions = render_definitions(document, heading_shift, flags);
     if !definitions.is_empty() {
         if !result.is_empty() {
             result.push_str("\n\n");
@@ -431,7 +434,7 @@ fn chapter_of(
         .cloned()
 }
 
-fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
+fn body_pages(document: &Document, lists: &mut Layout, flags: RenderFlags) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut current = Blocks::default();
     let mut section = 0usize;
@@ -478,7 +481,7 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
             has_content = false;
             continue;
         }
-        let Some((text, kind)) = render_block(block, lists) else {
+        let Some((text, kind)) = render_block(block, lists, flags) else {
             continue;
         };
         if !has_content {
@@ -682,28 +685,35 @@ impl Running {
     }
 }
 
-fn render_running(blocks: &[Block], heading_shift: u8) -> String {
+fn render_running(blocks: &[Block], heading_shift: u8, flags: RenderFlags) -> String {
     let mut lists = Layout {
         open: Vec::new(),
         heading_shift,
     };
     let mut out = Blocks::default();
     for block in blocks {
-        if let Some((text, kind)) = render_block(block, &mut lists) {
+        if let Some((text, kind)) = render_block(block, &mut lists, flags) {
             out.push(&text, kind);
         }
     }
     out.take()
 }
 
-fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
+fn render_block(block: &Block, lists: &mut Layout, flags: RenderFlags) -> Option<(String, Kind)> {
     let rendered = match block {
-        Block::Paragraph(paragraph) => render_paragraph(paragraph, lists),
+        Block::Paragraph(paragraph) => render_paragraph(paragraph, lists, flags),
         Block::Table(table) => {
-            let text = render_table(table);
+            let text = render_table(table, flags);
             (!text.is_empty()).then_some((text, Kind::Other))
         }
-        Block::Math(latex) => Some((format!("$$\n{latex}\n$$"), Kind::Other)),
+        Block::Math(latex) => Some((
+            if flags.emit_math_blocks {
+                format!("$$\n{latex}\n$$")
+            } else {
+                latex_to_plain(latex)
+            },
+            Kind::Other,
+        )),
         Block::PageBreak
         | Block::ManualPageBreak
         | Block::ParityBreak(_)
@@ -718,12 +728,13 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
     rendered
 }
 
-fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String, Kind)> {
+fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout, flags: RenderFlags) -> Option<(String, Kind)> {
     match &paragraph.role {
         Role::Continuation { depth } if let Some(width) = lists.column_of(*depth) => {
             let context = Context {
                 mode: Mode::Block,
                 indent: width,
+                flags,
             };
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then(|| (format!("{}{text}", " ".repeat(width)), Kind::Continuation))
@@ -732,6 +743,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: 0,
+                flags,
             };
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then_some((text, Kind::Body))
@@ -740,6 +752,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: 0,
+                flags,
             };
             let text = inline_text(&paragraph.inlines, context, true);
             if text.is_empty() {
@@ -761,6 +774,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Heading,
                 indent: 0,
+                flags,
             };
             let text = labelled(
                 &paragraph.role,
@@ -788,6 +802,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: width,
+                flags,
             };
             let line_start = !matches!(marker, Marker::Label(label) if !label.is_empty());
             let text = inline_text(&paragraph.inlines, context, line_start);
@@ -856,7 +871,7 @@ struct Content {
     label: bool,
 }
 
-fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
+fn placements(table: &Table, flags: RenderFlags) -> (Vec<Placement>, Vec<Content>) {
     let mut placements = Vec::new();
     let mut contents = Vec::new();
     let mut below: Vec<Option<(usize, usize)>> = Vec::new();
@@ -892,7 +907,7 @@ fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
                 break;
             }
             let owner = contents.len();
-            let text = cell_text(cell);
+            let text = cell_text(cell, flags);
             contents.push(Content {
                 label: is_label(cell, &text),
                 text,
@@ -928,8 +943,8 @@ struct Grid {
 }
 
 impl Grid {
-    fn of(table: &Table) -> Self {
-        let (placements, mut contents) = placements(table);
+    fn of(table: &Table, flags: RenderFlags) -> Self {
+        let (placements, mut contents) = placements(table, flags);
         let mut starts: Vec<usize> = placements
             .iter()
             .filter(|placement| placement.origin)
@@ -976,8 +991,8 @@ impl Grid {
     }
 }
 
-fn render_table(table: &Table) -> String {
-    let grid = Grid::of(table);
+fn render_table(table: &Table, flags: RenderFlags) -> String {
+    let grid = Grid::of(table, flags);
     if grid.columns == 0 {
         return String::new();
     }
@@ -1022,10 +1037,11 @@ fn row_span(cell: &Cell) -> usize {
     usize::try_from(cell.rows).unwrap_or(usize::MAX).max(1)
 }
 
-fn cell_text(cell: &Cell) -> String {
+fn cell_text(cell: &Cell, flags: RenderFlags) -> String {
     let context = Context {
         mode: Mode::Cell,
         indent: 0,
+        flags,
     };
     let mut out = String::new();
     let mut list = CellList::default();
@@ -1067,7 +1083,7 @@ fn cell_text(cell: &Cell) -> String {
                     true,
                 ),
             },
-            Block::Table(table) => nested_table_html(table),
+            Block::Table(table) => nested_table_html(table, flags),
             Block::Math(latex) => math_atom(latex, true),
             Block::PageBreak
             | Block::ManualPageBreak
@@ -1098,7 +1114,7 @@ fn cell_text(cell: &Cell) -> String {
     out
 }
 
-fn nested_table_html(table: &Table) -> String {
+fn nested_table_html(table: &Table, flags: RenderFlags) -> String {
     let mut html = String::from("<table>");
     let mut has_text = false;
     for (index, row) in table.rows.iter().enumerate() {
@@ -1106,7 +1122,7 @@ fn nested_table_html(table: &Table) -> String {
         let rows_left = table.rows.len().saturating_sub(index);
         html.push_str("<tr>");
         for cell in &row.cells {
-            let text = cell_text(cell);
+            let text = cell_text(cell, flags);
             has_text |= !text.is_empty();
             html.push('<');
             html.push_str(tag);
@@ -1130,17 +1146,17 @@ fn nested_table_html(table: &Table) -> String {
     if has_text { html } else { String::new() }
 }
 
-fn render_definitions(document: &Document, heading_shift: u8) -> String {
+fn render_definitions(document: &Document, heading_shift: u8, flags: RenderFlags) -> String {
     let notes = document
         .notes
         .iter()
         .enumerate()
-        .map(|(index, note)| render_note(index, note, heading_shift));
+        .map(|(index, note)| render_note(index, note, heading_shift, flags));
     let comments = document
         .comments
         .iter()
         .enumerate()
-        .map(|(index, comment)| render_comment(index, comment, heading_shift));
+        .map(|(index, comment)| render_comment(index, comment, heading_shift, flags));
     let mut out = String::new();
     let mut previous_spanned_blocks = None;
     for (text, spanned_blocks) in notes.chain(comments) {
@@ -1153,27 +1169,27 @@ fn render_definitions(document: &Document, heading_shift: u8) -> String {
     out
 }
 
-fn render_note(index: usize, note: &Note, heading_shift: u8) -> (String, bool) {
+fn render_note(index: usize, note: &Note, heading_shift: u8, flags: RenderFlags) -> (String, bool) {
     let label = format!("[^{}]:", index.saturating_add(1));
-    let rendered = render_blocks(&note.blocks, heading_shift);
+    let rendered = render_blocks(&note.blocks, heading_shift, flags);
     definition(&label, rendered, Vec::new())
 }
 
-fn render_comment(index: usize, comment: &Comment, heading_shift: u8) -> (String, bool) {
+fn render_comment(index: usize, comment: &Comment, heading_shift: u8, flags: RenderFlags) -> (String, bool) {
     let label = format!("[^c{}]:", index.saturating_add(1));
     let author = if comment.resolved && !comment.author.is_empty() {
         format!("{} (resolved)", escape(&comment.author, false, false))
     } else {
         escape(&comment.author, false, false)
     };
-    let rendered = with_author(&author, render_blocks(&comment.blocks, heading_shift));
+    let rendered = with_author(&author, render_blocks(&comment.blocks, heading_shift, flags));
     let replies = comment
         .replies
         .iter()
         .filter_map(|reply| {
             let author = escape(&reply.author, false, false);
             let mut parts = Blocks::default();
-            for (text, kind) in with_author(&author, render_blocks(&reply.blocks, heading_shift)) {
+            for (text, kind) in with_author(&author, render_blocks(&reply.blocks, heading_shift, flags)) {
                 parts.push(&text, kind);
             }
             (!parts.is_empty()).then(|| parts.take())
@@ -1182,14 +1198,14 @@ fn render_comment(index: usize, comment: &Comment, heading_shift: u8) -> (String
     definition(&label, rendered, replies)
 }
 
-fn render_blocks(blocks: &[Block], heading_shift: u8) -> Vec<(String, Kind)> {
+fn render_blocks(blocks: &[Block], heading_shift: u8, flags: RenderFlags) -> Vec<(String, Kind)> {
     let mut lists = Layout {
         open: Vec::new(),
         heading_shift,
     };
     blocks
         .iter()
-        .filter_map(|block| render_block(block, &mut lists))
+        .filter_map(|block| render_block(block, &mut lists, flags))
         .collect()
 }
 
@@ -1442,6 +1458,12 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
         }
         match piece {
             Piece::Text { text, style } => {
+                let mut style = *style;
+                if context.mode == Mode::Heading {
+                    // A heading already reads as emphasized through its hashes; bold
+                    // inside it only adds noise.
+                    style.bold = false;
+                }
                 let text = if at_line_start || skip_space {
                     text.trim_start()
                 } else {
@@ -1463,7 +1485,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 if style.code {
                     out.push_str(&code_span(core, in_table));
                 } else {
-                    let (open, close) = delimiters(*style);
+                    let (open, close) = delimiters(style);
                     open.iter().for_each(|part| out.push_str(part));
                     let escape_start =
                         at_line_start && open.iter().all(|part| part.is_empty()) && !in_table;
@@ -1514,12 +1536,16 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                     out.push_str("\n\n");
                     out.push_str(&indent);
                 }
-                out.push_str("$$\n");
-                out.push_str(&indent);
-                out.push_str(latex);
-                out.push('\n');
-                out.push_str(&indent);
-                out.push_str("$$");
+                if context.flags.emit_math_blocks {
+                    out.push_str("$$\n");
+                    out.push_str(&indent);
+                    out.push_str(latex);
+                    out.push('\n');
+                    out.push_str(&indent);
+                    out.push_str("$$");
+                } else {
+                    out.push_str(&latex_to_plain(latex));
+                }
                 at_line_start = false;
                 skip_space = false;
                 after_display = true;
@@ -1590,6 +1616,9 @@ fn math_atom(latex: &str, in_table: bool) -> String {
 }
 
 fn image_atom(alt: &str, target: Option<&ImageTarget>, context: Context) -> String {
+    if context.flags.image_strategy == ImageStrategy::Omit {
+        return String::new();
+    }
     let in_table = context.mode == Mode::Cell;
     let flat = alt.replace(['\r', '\n'], " ");
     let alt = escape(&flat, in_table, false);
@@ -1602,6 +1631,102 @@ fn image_atom(alt: &str, target: Option<&ImageTarget>, context: Context) -> Stri
         }
         None => format!("![{alt}]()"),
     }
+}
+
+/// Degrades LaTeX to readable plain text: `\frac{a}{b}` becomes `a/b`, `\cdot` becomes
+/// `·`, and a command the reader does not know is dropped while its argument is kept.
+fn latex_to_plain(latex: &str) -> String {
+    let chars: Vec<char> = latex.chars().collect();
+    let mut out = String::with_capacity(latex.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c != '\\' {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i >= chars.len() {
+            break;
+        }
+        if chars[i] == '\\' {
+            // A LaTeX row break.
+            out.push('\n');
+            i += 1;
+            continue;
+        }
+        let name: String = chars[i..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .collect();
+        if name.is_empty() {
+            // An escaped single character such as \{ or \%.
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        i += name.len();
+        match name.as_str() {
+            "frac" => {
+                let Some(numerator) = take_braced(&chars, &mut i) else {
+                    continue;
+                };
+                out.push_str(&numerator);
+                out.push('/');
+                if let Some(denominator) = take_braced(&chars, &mut i) {
+                    out.push_str(&denominator);
+                }
+            }
+            "sqrt" => {
+                out.push('√');
+                if let Some(arg) = take_braced(&chars, &mut i) {
+                    out.push_str(&arg);
+                }
+            }
+            "cdot" | "cdotp" | "times" => out.push('·'),
+            "," | ";" | ":" | "!" | "quad" | "qquad" | " " => out.push(' '),
+            "text" | "mathrm" | "mathit" | "mathbf" | "mathsf" | "mathtt" | "hbox" | "mbox"
+            | "textbf" | "textit" | "textrm" | "textup" => {
+                if let Some(arg) = take_braced(&chars, &mut i) {
+                    out.push_str(&arg);
+                }
+            }
+            _ => {
+                // An unknown command: drop the name, keep what it governs.
+                if chars.get(i) == Some(&'{') {
+                    if let Some(arg) = take_braced(&chars, &mut i) {
+                        out.push_str(&arg);
+                    }
+                }
+            }
+        }
+    }
+    out.replace('$', "")
+}
+
+/// Reads one `{…}` group, with its nesting, leaving the index just after it.
+fn take_braced(chars: &[char], i: &mut usize) -> Option<String> {
+    if chars.get(*i) != Some(&'{') {
+        return None;
+    }
+    let mut depth = 0;
+    let mut text = String::new();
+    while *i < chars.len() {
+        let c = chars[*i];
+        *i += 1;
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(text);
+                }
+            }
+            _ => text.push(c),
+        }
+    }
+    None
 }
 
 fn number_pictures(text: String) -> Rendered {

@@ -53,8 +53,8 @@ pub enum ImageTarget {
 
 impl Document {
     /// Renders the document as CommonMark with GitHub tables and footnotes.
-    pub(crate) fn to_markdown(&self) -> crate::markdown::Rendered {
-        crate::markdown::render(self)
+    pub(crate) fn to_markdown(&self, flags: crate::options::RenderFlags) -> crate::markdown::Rendered {
+        crate::markdown::render(self, flags)
     }
 }
 

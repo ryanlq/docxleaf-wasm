@@ -19,7 +19,7 @@ DOCX 文件 (浏览器本地)
 ## 构建
 
 ```sh
-wasm-pack build crates/docxleaf-wasm --out-dir pkg --target web
+wasm-pack build crates/docxleaf-wasm --target web
 ```
 
 产物在 `pkg/`（`docxleaf_wasm.js` + `docxleaf_wasm_bg.wasm` + `.d.ts`），直接被网页引用。
@@ -28,14 +28,33 @@ wasm-pack build crates/docxleaf-wasm --out-dir pkg --target web
 
 ```html
 <script type="module">
-import init, { docx_to_ast, docx_to_markdown } from './pkg/docxleaf_wasm.js';
+import init, { docx_to_ast, docx_to_markdown, docx_to_markdown_with_options } from './pkg/docxleaf_wasm.js';
 await init(); // 加载 wasm
 
 const bytes = new Uint8Array(await file.arrayBuffer());
 const ast = docx_to_ast(bytes);       // Document AST，camelCase JS 对象
-const md  = docx_to_markdown(bytes);  // CommonMark 文本
+const md  = docx_to_markdown(bytes);  // 上游默认输出（相对路径图片、$$ 数学块）
+
+// 带选项（推荐配置）：
+const md2 = docx_to_markdown_with_options(bytes, {
+  imageStrategy: 'embedded',      // 默认：图片转 base64 data URI，独立可显示
+  emitMathBlocks: false,          // 默认：数学块降级为可读纯文本
+  trim: true,                    // 默认：去掉首尾空行
+  normalizeLigatures: true,       // 默认：ﬁ→fi 等连字还原
+});
 </script>
 ```
+
+### MarkdownOptions
+
+| 字段 | 取值 | 默认 | 说明 |
+|---|---|---|---|
+| `imageStrategy` | `"embedded"` / `"relativePath"` / `"omit"` | `embedded` | 图片策略：`embedded` 转 base64（`![alt][image-1]` + `[image-1]: data:image/png;base64,...`）；`relativePath` 包内路径；`omit` 跳过 |
+| `emitMathBlocks` | `false` / `true` | `false` | `false` 时 display math 降级为纯文本（`\\frac{a}{b}`→`a/b`、`\\cdot`→`·`），不输出 `$$…$$` |
+| `trim` | `true` / `false` | `true` | 去掉输出首尾空白行 |
+| `normalizeLigatures` | `true` / `false` | `true` | 字体连字还原（ﬁ→fi、ﬂ→fl 等） |
+
+`docx_to_markdown(bytes)` 保持上游默认，向后兼容；`docx_to_ast` 不变。
 
 AST 结构（`crates/docxleaf/src/model.rs`，变体名即节点类型）：
 
@@ -52,6 +71,8 @@ AST 结构（`crates/docxleaf/src/model.rs`，变体名即节点类型）：
 
 - `docxleaf::parse(bytes) -> Document` —— 只出 AST，不渲染 Markdown
 - wasm 层 `docx_to_ast()` 用 `serde-wasm-bindgen` 序列化成纯 JS 对象
+- `docx_to_markdown_with_options()`：输出整形选项（图片策略 / 数学块 / trim / 连字）
+- 标题内不再加粗（`# Freehand` 而非 `# **Freehand**`）
 
 其余解析逻辑（OOXML、CFB .doc、limits 防失控嵌套）原样保留，无 unsafe。
 

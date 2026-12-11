@@ -8,11 +8,11 @@ fn read_docx(bytes: &[u8]) -> Document {
 }
 
 fn markdown(body: &str) -> String {
-    read_docx(&docx(body)).to_markdown().text
+    read_docx(&docx(body)).to_markdown(crate::options::RenderFlags::default()).text
 }
 
 fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
-    read_docx(&docx_with(body, parts)).to_markdown().text
+    read_docx(&docx_with(body, parts)).to_markdown(crate::options::RenderFlags::default()).text
 }
 
 fn p(text: &str) -> String {
@@ -138,7 +138,7 @@ fn a_page_break_before_any_text_keeps_the_heading() {
     let document = read_docx(&docx_with(&(p("intro") + body), &[("styles", STYLES)]));
 
     assert_eq!(
-        document.to_markdown().text,
+        document.to_markdown(crate::options::RenderFlags::default()).text,
         "<!-- page 1 -->\n\nintro\n\n<!-- page 2 -->\n\n# Chapter\n"
     );
 }
@@ -166,7 +166,7 @@ fn footnotes_and_endnotes_are_numbered_by_first_reference() {
     assert_eq!(document.notes.len(), 2);
     assert_eq!(document.notes[0].kind, NoteKind::Endnote);
     assert_eq!(
-        document.to_markdown().text,
+        document.to_markdown(crate::options::RenderFlags::default()).text,
         "a[^1]b[^2][^2]\n\n[^1]: End.\n[^2]: Foot.\n"
     );
 }
@@ -562,7 +562,7 @@ fn a_shape_with_neither_description_nor_picture_is_dropped() {
 
     let document = read_docx(&docx(&body));
 
-    assert_eq!(document.to_markdown().text, "ab\n");
+    assert_eq!(document.to_markdown(crate::options::RenderFlags::default()).text, "ab\n");
     let Block::Paragraph(paragraph) = &document.blocks[0] else {
         panic!("not a paragraph");
     };
@@ -839,7 +839,7 @@ fn a_table_in_a_footnote_stays_in_the_footnotes_part() {
 
     assert!(
         document
-            .to_markdown()
+            .to_markdown(crate::options::RenderFlags::default())
             .text
             .contains("![Cell](word/media/note.png)")
     );
@@ -3303,7 +3303,8 @@ fn a_run_keeps_its_own_emphasis_inside_a_heading() {
         ),
     );
 
-    assert_eq!(styled(styles, &body), "# plain *slanted* **strong**\n");
+    // A heading reads as emphasized through its hashes, so bold inside it is not written.
+    assert_eq!(styled(styles, &body), "# plain *slanted* strong\n");
 }
 
 #[test]

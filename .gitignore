@@ -1,3 +1,5 @@
 /target/
 /pkg_node/
 /ego-demo.png
+crates/docxleaf-wasm/pkg_web/
+crates/docxleaf-wasm/pkg_node/
