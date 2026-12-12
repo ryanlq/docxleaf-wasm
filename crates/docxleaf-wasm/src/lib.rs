@@ -22,7 +22,7 @@
 //! - `normalizeLigatures`: `true` (default) — `ﬁ` is written as `fi`, `ﬂ` as `fl`, and so on.
 //! - `keepPageMarkers`: accepted for forward compatibility; page markers are not emitted yet.
 
-use docxleaf::{to_markdown, to_markdown_with, ImageStrategy, Options};
+use docxleaf::{ImageStrategy, Options, to_markdown, to_markdown_with};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]
@@ -62,7 +62,8 @@ pub fn docx_to_markdown_with_options(bytes: &[u8], options: JsValue) -> Result<S
         .image_strategy(options.image_strategy)
         .emit_math_blocks(options.emit_math_blocks)
         .trim(options.trim)
-        .normalize_ligatures(options.normalize_ligatures);
+        .normalize_ligatures(options.normalize_ligatures)
+        .include_styles(options.include_styles);
     to_markdown_with(bytes, &rust_options).map_err(|e| JsValue::from(format!("{e}")))
 }
 
@@ -77,6 +78,9 @@ pub struct MarkdownOptions {
     pub trim: bool,
     /// Whether typographic ligatures are written as their plain letters. Default `true`.
     pub normalize_ligatures: bool,
+    /// Whether styled text is written as inline HTML, such as
+    /// `<span style="color:#FF0000">text</span>`. Default `false`.
+    pub include_styles: bool,
 }
 
 impl MarkdownOptions {
@@ -87,6 +91,7 @@ impl MarkdownOptions {
             emit_math_blocks: false,
             trim: true,
             normalize_ligatures: true,
+            include_styles: false,
         }
     }
 
@@ -114,6 +119,11 @@ impl MarkdownOptions {
         if let Some(v) = js_field(obj, "trim") {
             if let Some(trim) = v.as_bool() {
                 out.trim = trim;
+            }
+        }
+        if let Some(v) = js_field(obj, "includeStyles") {
+            if let Some(include) = v.as_bool() {
+                out.include_styles = include;
             }
         }
         if let Some(v) = js_field(obj, "normalizeLigatures") {

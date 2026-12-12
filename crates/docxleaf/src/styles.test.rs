@@ -6,7 +6,7 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 fn styles(body: &str) -> Styles {
     let xml = format!(r#"<w:styles xmlns:w="{W}">{body}</w:styles>"#);
     let tree = crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap();
-    Styles::parse(tree.root())
+    Styles::parse(tree.root(), &HashMap::new())
 }
 
 fn run(styles: &Styles, id: &str) -> TextStyle {

@@ -129,6 +129,7 @@ pub(super) fn diagram_blocks(root: Element<'_>) -> Vec<Block> {
                     marker: Marker::Bullet,
                 },
                 inlines: vec![plain(&point.text, TextStyle::default())],
+                ..Default::default()
             }))
         })
         .collect()
@@ -159,6 +160,7 @@ pub(super) fn chart_blocks(root: Element<'_>) -> Vec<Block> {
                     ..TextStyle::default()
                 },
             )],
+            ..Default::default()
         }));
     }
     let plot_area = chart.child(Ns::Chart, "plotArea");
@@ -191,6 +193,7 @@ pub(super) fn chart_blocks(root: Element<'_>) -> Vec<Block> {
                 ),
                 plain(&format!(" {title}"), TextStyle::default()),
             ],
+            ..Default::default()
         }));
     }
     blocks
@@ -306,6 +309,7 @@ fn series_table(series: &[Series], across: &str) -> Table {
             .chain(series.iter().map(|one| one.name.clone()))
             .map(|text| cell(&text))
             .collect(),
+        ..Default::default()
     }];
     for index in indices.into_iter().take(row_limit) {
         let label = labels.get(&index).map(String::as_str).unwrap_or_default();
@@ -318,9 +322,13 @@ fn series_table(series: &[Series], across: &str) -> Table {
                 )
                 .map(cell)
                 .collect(),
+            ..Default::default()
         });
     }
-    Table { rows }
+    Table {
+        rows,
+        ..Default::default()
+    }
 }
 
 fn cell(text: &str) -> Cell {
@@ -330,12 +338,14 @@ fn cell(text: &str) -> Cell {
         vec![Block::Paragraph(Paragraph {
             role: Role::Body,
             inlines: vec![plain(text, TextStyle::default())],
+            ..Default::default()
         })]
     };
     Cell {
         blocks,
         columns: 1,
         rows: 1,
+        ..Default::default()
     }
 }
 

@@ -243,6 +243,7 @@ impl Look {
             caps: false,
             small_caps: self.small_caps && !self.caps,
             code: false,
+            ..Default::default()
         }
     }
 }

@@ -19,7 +19,11 @@ fn styled(text: &str, style: TextStyle) -> Inline {
 }
 
 fn paragraph(role: Role, inlines: Vec<Inline>) -> Block {
-    Block::Paragraph(Paragraph { role, inlines })
+    Block::Paragraph(Paragraph {
+        role,
+        inlines,
+        ..Default::default()
+    })
 }
 
 fn body(inlines: Vec<Inline>) -> Block {
@@ -61,7 +65,7 @@ fn character_formatting_follows_groups_and_toggles() {
         panic!("{:?}", chunk.blocks);
     };
     assert_eq!(paragraph.inlines[0], plain("a "));
-    assert_eq!(paragraph.inlines[1], styled("bold ", bold));
+    assert_eq!(paragraph.inlines[1], styled("bold ", bold.clone()));
     assert_eq!(
         paragraph.inlines[2],
         styled(
@@ -76,7 +80,7 @@ fn character_formatting_follows_groups_and_toggles() {
         .inlines
         .iter()
         .filter_map(|inline| match inline {
-            Inline::Text { text, style } => Some((text.clone(), *style)),
+            Inline::Text { text, style } => Some((text.clone(), style.clone())),
             _ => None,
         })
         .collect();
@@ -190,6 +194,7 @@ fn cell(text: &str, columns: u32, rows: u32) -> Cell {
         blocks: vec![body(vec![plain(text)])],
         columns,
         rows,
+        ..Default::default()
     }
 }
 
@@ -206,12 +211,15 @@ fn table_rows_and_merges_read_as_a_table() {
             Block::Table(Table {
                 rows: vec![
                     Row {
-                        cells: vec![cell("wide", 2, 1), cell("tall", 1, 2)]
+                        cells: vec![cell("wide", 2, 1), cell("tall", 1, 2)],
+                        ..Default::default()
                     },
                     Row {
-                        cells: vec![cell("a", 1, 1), cell("b", 1, 1)]
+                        cells: vec![cell("a", 1, 1), cell("b", 1, 1)],
+                        ..Default::default()
                     },
-                ]
+                ],
+                ..Default::default()
             }),
             body(vec![plain("After")]),
         ]
@@ -224,7 +232,9 @@ fn a_nested_table_sits_in_its_cell() {
     let inner = Block::Table(Table {
         rows: vec![Row {
             cells: vec![cell("inner", 1, 1)],
+            ..Default::default()
         }],
+        ..Default::default()
     });
     assert_eq!(
         read_text(rtf).blocks,
@@ -235,8 +245,11 @@ fn a_nested_table_sits_in_its_cell() {
                         blocks: vec![body(vec![plain("outer")]), inner],
                         columns: 1,
                         rows: 1,
-                    }]
-                }]
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
             }),
             body(vec![plain("end")]),
         ]

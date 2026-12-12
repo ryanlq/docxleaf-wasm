@@ -389,7 +389,7 @@ impl Builder<'_, '_> {
         if !self.text.is_empty() {
             self.inlines.push(Inline::Text {
                 text: mem::take(&mut self.text),
-                style: self.text_style,
+                style: self.text_style.clone(),
             });
         }
     }
@@ -625,6 +625,7 @@ impl Builder<'_, '_> {
                     text,
                     style: TextStyle::default(),
                 }],
+                ..Default::default()
             }));
         }
     }
@@ -650,7 +651,11 @@ impl Builder<'_, '_> {
             self.nest.reach(level, &mut self.blocks, &[]);
             return false;
         }
-        let paragraph = Block::Paragraph(Paragraph { role, inlines });
+        let paragraph = Block::Paragraph(Paragraph {
+            role,
+            inlines,
+            ..Default::default()
+        });
         self.nest.place(paragraph, level, &mut self.blocks, &[]);
         true
     }

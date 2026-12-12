@@ -56,11 +56,17 @@ use crate::styles::ParagraphFacts;
 use crate::styles::RunBase;
 use crate::styles::Styles;
 use crate::styles::Toggles;
+use crate::styles::alignment_of;
+use crate::styles::color_of;
 use crate::styles::conveys_look;
 use crate::styles::font_of;
 use crate::styles::highlight_of;
+use crate::styles::letter_spacing_of;
+use crate::styles::shading_of;
+use crate::styles::size_of;
 use crate::styles::toggle_is_on;
 use crate::styles::underline_of;
+use crate::styles::vertical_align_of;
 use crate::styles::vertical_of;
 use crate::symbols;
 use crate::xml::Child;
@@ -90,9 +96,15 @@ enum Mode {
 
 fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
     let document = package.main_document()?;
+    let theme = package
+        .part_named("word/theme/theme1.xml", PartKind::Theme)
+        .ok()
+        .flatten()
+        .map(|part| crate::styles::parse_theme(part.root()))
+        .unwrap_or_default();
     let styles = package
         .related_part(PartKind::Styles)?
-        .map(|part| Styles::parse(part.root()))
+        .map(|part| Styles::parse(part.root(), &theme))
         .unwrap_or_default();
     let numbering = package
         .related_part(PartKind::Numbering)?
@@ -566,8 +578,36 @@ fn load_sections(
                     "enDash" => Some('\u{2013}'),
                     _ => None,
                 }),
+            page_width: section_properties
+                .child(Ns::W, "pgSz")
+                .and_then(|size| size.attribute(Ns::W, "w"))
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .filter(|width| *width > 0),
+            page_height: section_properties
+                .child(Ns::W, "pgSz")
+                .and_then(|size| size.attribute(Ns::W, "h"))
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .filter(|height| *height > 0),
+            orientation: section_properties
+                .child(Ns::W, "pgSz")
+                .and_then(|size| size.attribute(Ns::W, "orient"))
+                .and_then(|orient| match orient.trim() {
+                    "landscape" => Some(crate::model::Orientation::Landscape),
+                    _ => None,
+                }),
             ..Section::default()
         };
+        let margins = |name: &str| {
+            section_properties
+                .child(Ns::W, "pgMar")
+                .and_then(|margin| margin.attribute(Ns::W, name))
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .filter(|margin| *margin > 0)
+        };
+        section.margin_top = margins("top");
+        section.margin_bottom = margins("bottom");
+        section.margin_left = margins("left");
+        section.margin_right = margins("right");
         for reference in section_properties.elements() {
             let (slots, kind) = match (reference.ns(), reference.name()) {
                 (Ns::W, "headerReference") => (&mut section.headers, PartKind::Header),
@@ -939,6 +979,7 @@ impl<'e> Reader<'_, 'e> {
             blocks.push(Block::Paragraph(Paragraph {
                 role: Role::Body,
                 inlines: mem::take(&mut self.drop_cap),
+                ..Default::default()
             }));
         }
     }
@@ -998,6 +1039,7 @@ impl<'e> Reader<'_, 'e> {
                     blocks.push(Block::Paragraph(Paragraph {
                         role: Role::Body,
                         inlines,
+                        ..Default::default()
                     }));
                 }
             }
@@ -1048,6 +1090,7 @@ impl<'e> Reader<'_, 'e> {
         } else {
             self.role(&properties)
         };
+        let format = self.paragraph_format(&properties);
         if properties
             .child("pageBreakBefore")
             .is_some_and(toggle_is_on)
@@ -1083,7 +1126,7 @@ impl<'e> Reader<'_, 'e> {
                 self.lists.skip();
             }
             let chapter = self.chapter.take().filter(|_| self.ends_sections);
-            split_at_page_breaks(role, chapter, content.pieces, blocks);
+            split_at_page_breaks(role, chapter, content.pieces, blocks, &format);
         }
         blocks.extend(content.floating);
 
@@ -1167,23 +1210,23 @@ impl<'e> Reader<'_, 'e> {
     fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
         for element in parent.elements() {
             match (element.ns(), element.name()) {
-                (Ns::W, "r") => self.run(element, style, content),
+                (Ns::W, "r") => self.run(element, style.clone(), content),
                 (Ns::W, "p") => {
-                    self.inlines(element, style, content);
+                    self.inlines(element, style.clone(), content);
                     content.push(&mut self.fields, Piece::Break(Break::Paragraph));
                 }
-                (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
-                (Ns::W, "fldSimple") => self.simple_field(element, style, content),
+                (Ns::W, "hyperlink") => self.hyperlink(element, style.clone(), content),
+                (Ns::W, "fldSimple") => self.simple_field(element, style.clone(), content),
                 (Ns::W, "sdt") => {
                     let unshown = self.control(element, true, |reader, inner| {
-                        reader.inlines(inner, style, content);
+                        reader.inlines(inner, style.clone(), content);
                     });
                     if let Some(lines) = unshown {
-                        self.show_lines(lines, style.style, content);
+                        self.show_lines(lines, style.style.clone(), content);
                     }
                 }
                 (Ns::W, "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo") => {
-                    self.inlines(element, style, content);
+                    self.inlines(element, style.clone(), content);
                 }
                 (Ns::W, "bookmarkStart") => {
                     if let Some(anchor) = anchor_of(element) {
@@ -1240,7 +1283,7 @@ impl<'e> Reader<'_, 'e> {
         }
         let symbol_font = symbol_font_of(&properties);
         for element in run.elements() {
-            self.run_part(element, style, symbol_font.as_deref(), content);
+            self.run_part(element, style.clone(), symbol_font.as_deref(), content);
         }
     }
 
@@ -1258,13 +1301,13 @@ impl<'e> Reader<'_, 'e> {
                         Some(font) => symbols::convert_text(font, chunk),
                         None => symbols::without_private_use(chunk.to_string()),
                     };
-                    content.text(&mut self.fields, text, style);
+                    content.text(&mut self.fields, text, style.clone());
                 }
                 Child::Element(inner) if inner.is(Ns::W, "t") => {
-                    self.text_part(inner, style, symbol_font, content);
+                    self.text_part(inner, style.clone(), symbol_font, content);
                 }
                 Child::Element(inner) if inner.is(Ns::W, "br") => {
-                    self.run_part(inner, style, symbol_font, content);
+                    self.run_part(inner, style.clone(), symbol_font, content);
                 }
                 Child::Element(_) => {}
             }
@@ -1316,7 +1359,7 @@ impl<'e> Reader<'_, 'e> {
             (Ns::W, "commentReference") => self.comment_reference(element, content),
             (Ns::W, "fldChar") => self.field_char(element, style, content),
             (Ns::W, "instrText") => match self.fields.last_mut() {
-                None => self.text_part(element, style, symbol_font, content),
+                None => self.text_part(element, style.clone(), symbol_font, content),
                 Some(field) if !field.in_result => field.instruction.push_str(&element.text()),
                 Some(_) => {}
             },
@@ -1334,6 +1377,15 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
+    /// The paragraph format: the style chain's format with the direct `w:pPr` format on top.
+    fn paragraph_format(&mut self, properties: &Properties<'_>) -> crate::styles::ParagraphFormat {
+        let style = match paragraph_style_id(properties) {
+            Some(id) => self.paragraph_facts(id).format,
+            None => self.styles.default_paragraph_format(),
+        };
+        crate::styles::paragraph_format_of(properties).under(&style)
+    }
+
     fn plain_paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
         let styles = self.styles;
         let slot = usize::from(conveys_look(role));
@@ -1343,15 +1395,16 @@ impl<'e> Reader<'_, 'e> {
         match id {
             Some(id) => {
                 if let Some(cached) = runs.by_id.get(id) {
-                    return *cached;
+                    return cached.clone();
                 }
                 let resolved = styles.paragraph_run(Some(id), role);
-                runs.by_id.insert(id.to_string(), resolved);
+                runs.by_id.insert(id.to_string(), resolved.clone());
                 resolved
             }
-            None => *runs
+            None => (*runs
                 .plain
-                .get_or_insert_with(|| styles.paragraph_run(None, role)),
+                .get_or_insert_with(|| styles.paragraph_run(None, role)))
+            .clone(),
         }
     }
 
@@ -1449,7 +1502,7 @@ impl<'e> Reader<'_, 'e> {
             if index > 0 {
                 content.push(&mut self.fields, Piece::Inline(Inline::LineBreak));
             }
-            content.text(&mut self.fields, line, style);
+            content.text(&mut self.fields, line, style.clone());
         }
     }
 
@@ -1488,6 +1541,29 @@ impl<'e> Reader<'_, 'e> {
         }
         if let Some(font) = font_of(properties) {
             style.code = self.styles.is_code_font(&font);
+            style.font_family = Some(font);
+        }
+        if let Some(size) = properties.child("sz").and_then(size_of) {
+            style.font_size = Some(size);
+        }
+        if let Some(color) = properties.child("color").and_then(color_of) {
+            style.color = Some(color);
+        }
+        if style.color.is_none() {
+            if let Some(theme) = properties
+                .child("color")
+                .and_then(|color| color.attribute(Ns::W, "themeColor"))
+            {
+                if let Some(resolved) = self.styles.theme_color(theme) {
+                    style.color = Some(format!("#{}", resolved));
+                }
+            }
+        }
+        if let Some(shading) = properties.child("shd").and_then(shading_of) {
+            style.shading = Some(shading);
+        }
+        if let Some(spacing) = properties.child("spacing").and_then(letter_spacing_of) {
+            style.letter_spacing = Some(spacing);
         }
         style
     }
@@ -1748,6 +1824,7 @@ impl<'e> Reader<'_, 'e> {
                         text,
                         style: TextStyle::default(),
                     }],
+                    ..Default::default()
                 }));
             }
         }
@@ -1855,7 +1932,32 @@ impl<'e> Reader<'_, 'e> {
         self.table_styles.push(toggles);
         let rows = self.table_rows(table);
         self.table_styles.pop();
-        Table { rows }
+        let properties = table.child(Ns::W, "tblPr");
+        let width = properties
+            .and_then(|properties| properties.child(Ns::W, "tblW"))
+            .and_then(|width| width.attribute(Ns::W, "w"))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .filter(|width| *width > 0);
+        let alignment = properties
+            .and_then(|properties| properties.child(Ns::W, "jc"))
+            .and_then(|jc| jc.attribute(Ns::W, "val"))
+            .and_then(alignment_of);
+        let cell_margin = properties
+            .and_then(|properties| properties.child(Ns::W, "tblCellMar"))
+            .and_then(|margin| {
+                margin
+                    .child(Ns::W, "left")
+                    .or_else(|| margin.child(Ns::W, "start"))
+            })
+            .and_then(|left| left.attribute(Ns::W, "w"))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .filter(|margin| *margin > 0);
+        Table {
+            rows,
+            width,
+            alignment,
+            cell_margin,
+        }
     }
 
     fn table_rows(&mut self, table: Element<'e>) -> Vec<Row> {
@@ -1897,6 +1999,14 @@ impl<'e> Reader<'_, 'e> {
         let row_index = rows.len();
         let mut cells: Vec<Cell> = Vec::new();
         let mut column = 0usize;
+        let height = properties
+            .and_then(|properties| properties.child(Ns::W, "trHeight"))
+            .and_then(|height| height.attribute(Ns::W, "val"))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .filter(|height| *height > 0);
+        let is_header = properties
+            .and_then(|properties| properties.child(Ns::W, "tblHeader"))
+            .is_some_and(toggle_is_on);
         if let Some(columns) = grid("gridBefore") {
             owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
         }
@@ -1913,7 +2023,11 @@ impl<'e> Reader<'_, 'e> {
         if let Some(columns) = grid("gridAfter") {
             owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
         }
-        rows.push(Row { cells });
+        rows.push(Row {
+            cells,
+            height,
+            is_header,
+        });
     }
 
     fn cell(&mut self, cell: Element<'e>) -> Option<(Cell, bool)> {
@@ -1933,11 +2047,32 @@ impl<'e> Reader<'_, 'e> {
         } else {
             self.isolated_blocks(self.part, cell)
         };
+        let width = property("tcW")
+            .and_then(|width| width.attribute(Ns::W, "w"))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .filter(|width| *width > 0);
+        let padding = property("tcMar")
+            .and_then(|margin| {
+                margin
+                    .child(Ns::W, "left")
+                    .or_else(|| margin.child(Ns::W, "start"))
+            })
+            .and_then(|left| left.attribute(Ns::W, "w"))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .filter(|padding| *padding > 0);
+        let shading = property("shd").and_then(shading_of);
+        let vertical_align = property("vAlign")
+            .and_then(|align| align.attribute(Ns::W, "val"))
+            .and_then(vertical_align_of);
         Some((
             Cell {
                 blocks,
                 columns,
                 rows: 1,
+                width,
+                padding,
+                shading,
+                vertical_align,
             },
             continues,
         ))
@@ -2011,6 +2146,7 @@ fn split_at_page_breaks(
     mut chapter: Option<(u8, String)>,
     pieces: Vec<Piece>,
     blocks: &mut Vec<Block>,
+    format: &crate::styles::ParagraphFormat,
 ) {
     let mut push_chapter = |blocks: &mut Vec<Block>| {
         if let Some((level, label)) = chapter.take() {
@@ -2028,6 +2164,13 @@ fn split_at_page_breaks(
                     Piece::Break(_) => None,
                 })
                 .collect(),
+            alignment: format.alignment.unwrap_or_default(),
+            space_before: format.space_before,
+            space_after: format.space_after,
+            line_height: format.line_height,
+            indent_left: format.indent_left,
+            indent_right: format.indent_right,
+            indent_first_line: format.indent_first_line,
         }));
         return;
     }
@@ -2043,6 +2186,13 @@ fn split_at_page_breaks(
                     blocks.push(Block::Paragraph(Paragraph {
                         role,
                         inlines: mem::take(&mut inlines),
+                        alignment: format.alignment.unwrap_or_default(),
+                        space_before: format.space_before,
+                        space_after: format.space_after,
+                        line_height: format.line_height,
+                        indent_left: format.indent_left,
+                        indent_right: format.indent_right,
+                        indent_first_line: format.indent_first_line,
                     }));
                 }
                 blocks.extend(kind.block());
@@ -2055,6 +2205,7 @@ fn split_at_page_breaks(
     blocks.push(Block::Paragraph(Paragraph {
         role: role.unwrap_or(Role::Body),
         inlines,
+        ..Default::default()
     }));
 }
 
@@ -2146,6 +2297,7 @@ fn empty_cell(columns: u32) -> Cell {
         blocks: Vec::new(),
         columns,
         rows: 1,
+        ..Default::default()
     }
 }
 
@@ -2215,6 +2367,7 @@ fn anchor_paragraph(anchors: Vec<Inline>) -> Block {
     Block::Paragraph(Paragraph {
         role: Role::Body,
         inlines: anchors,
+        ..Default::default()
     })
 }
 
@@ -2431,7 +2584,10 @@ fn push_lines(inlines: &mut Vec<Inline>, lines: Vec<String>, style: TextStyle) {
             inlines.push(Inline::LineBreak);
         }
         if !line.is_empty() {
-            inlines.push(Inline::Text { text: line, style });
+            inlines.push(Inline::Text {
+                text: line,
+                style: style.clone(),
+            });
         }
     }
 }

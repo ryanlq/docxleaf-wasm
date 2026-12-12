@@ -139,7 +139,7 @@ impl Layout {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Group {
     target: Target,
     style: TextStyle,
@@ -187,7 +187,7 @@ impl Flow {
         if !self.text.is_empty() {
             self.inlines.push(Inline::Text {
                 text: mem::take(&mut self.text),
-                style: self.text_style,
+                style: self.text_style.clone(),
             });
         }
     }
@@ -347,7 +347,7 @@ impl Reader {
             self.overflow += 1;
             return;
         }
-        self.groups.push(self.group);
+        self.groups.push(self.group.clone());
         if self.group.target == Target::Styles {
             self.group.target = Target::Style;
             self.style = PendingStyle {
@@ -680,14 +680,14 @@ impl Reader {
                 if self.group.hidden {
                     return;
                 }
-                let mut style = self.group.style;
+                let mut style = self.group.style.clone();
                 let caps = mem::take(&mut style.caps);
                 let Some(flow) = self.flows.last_mut() else {
                     return;
                 };
                 if caps {
                     for upper in character.to_uppercase() {
-                        flow.push_char(upper, style);
+                        flow.push_char(upper, style.clone());
                     }
                 } else {
                     flow.push_char(character, style);
@@ -753,7 +753,14 @@ impl Reader {
             self.reach(level);
             return;
         }
-        self.place(Block::Paragraph(Paragraph { role, inlines }), level);
+        self.place(
+            Block::Paragraph(Paragraph {
+                role,
+                inlines,
+                ..Default::default()
+            }),
+            level,
+        );
     }
 
     fn role(&self) -> Role {

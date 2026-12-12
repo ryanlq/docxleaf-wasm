@@ -56,6 +56,7 @@ fn read_plain(text: &str) -> Vec<Block> {
                     text: line.to_string(),
                     style: TextStyle::default(),
                 }],
+                ..Default::default()
             })
         })
         .collect()
@@ -248,7 +249,10 @@ impl Reader {
     }
 
     fn top_style(&self) -> TextStyle {
-        self.open.last().map(|open| open.style).unwrap_or_default()
+        self.open
+            .last()
+            .map(|open| open.style.clone())
+            .unwrap_or_default()
     }
 
     fn text(&mut self, text: &str) {
@@ -276,7 +280,7 @@ impl Reader {
         let mut text = String::with_capacity(decoded.len());
         for character in decoded.chars() {
             if preformatted && character == '\n' {
-                self.append(mem::take(&mut text), style);
+                self.append(mem::take(&mut text), style.clone());
                 self.inline(Inline::LineBreak);
                 self.last_space = false;
                 continue;
@@ -291,7 +295,7 @@ impl Reader {
             text.push(character);
             self.last_space = false;
         }
-        self.append(text, style);
+        self.append(text, style.clone());
     }
 
     fn has_content(&self) -> bool {
@@ -426,6 +430,7 @@ impl Reader {
                         blocks: Vec::new(),
                         columns: span("colspan"),
                         rows: span("rowspan"),
+                        ..Default::default()
                     },
                 });
             }
@@ -667,11 +672,16 @@ impl Reader {
                 self.push_block(Block::Paragraph(Paragraph {
                     role: Role::Code,
                     inlines: line.to_vec(),
+                    ..Default::default()
                 }));
             }
             return;
         }
-        self.push_block(Block::Paragraph(Paragraph { role, inlines }));
+        self.push_block(Block::Paragraph(Paragraph {
+            role,
+            inlines,
+            ..Default::default()
+        }));
     }
 
     fn finish(mut self) -> Vec<Block> {

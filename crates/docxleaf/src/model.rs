@@ -53,7 +53,10 @@ pub enum ImageTarget {
 
 impl Document {
     /// Renders the document as CommonMark with GitHub tables and footnotes.
-    pub(crate) fn to_markdown(&self, flags: crate::options::RenderFlags) -> crate::markdown::Rendered {
+    pub(crate) fn to_markdown(
+        &self,
+        flags: crate::options::RenderFlags,
+    ) -> crate::markdown::Rendered {
         crate::markdown::render(self, flags)
     }
 }
@@ -118,6 +121,64 @@ pub struct Paragraph {
     pub role: Role,
     /// Its content.
     pub inlines: Vec<Inline>,
+    /// The horizontal alignment, from `w:jc` or the paragraph style.
+    #[serde(default, skip_serializing_if = "crate::model::is_left_alignment")]
+    pub alignment: Alignment,
+    /// Space before the paragraph, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space_before: Option<u32>,
+    /// Space after the paragraph, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space_after: Option<u32>,
+    /// The line height, in twentieths of a point. `None` for single spacing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<u32>,
+    /// The left indent, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_left: Option<u32>,
+    /// The right indent, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_right: Option<u32>,
+    /// The first-line indent, in twentieths of a point; negative for a hanging indent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_first_line: Option<i32>,
+}
+
+/// The horizontal alignment of a paragraph.
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Alignment {
+    /// Flush left.
+    #[default]
+    Left,
+    /// Centered.
+    Center,
+    /// Flush right.
+    Right,
+    /// Justified.
+    Justify,
+    /// Distributed across the line.
+    Distribute,
+}
+
+pub(crate) fn is_left_alignment(alignment: &Alignment) -> bool {
+    matches!(alignment, Alignment::Left)
+}
+
+impl Default for Paragraph {
+    fn default() -> Self {
+        Self {
+            role: Role::Body,
+            inlines: Vec::new(),
+            alignment: Alignment::default(),
+            space_before: None,
+            space_after: None,
+            line_height: None,
+            indent_left: None,
+            indent_right: None,
+            indent_first_line: None,
+        }
+    }
 }
 
 /// What a paragraph is.
@@ -172,6 +233,15 @@ pub enum Marker {
 pub struct Table {
     /// The rows from the top.
     pub rows: Vec<Row>,
+    /// The width of the table, in twentieths of a point. `None` for the automatic width.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    /// The alignment of the table on the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<Alignment>,
+    /// The default inner margin of a cell, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell_margin: Option<u32>,
 }
 
 /// A table row.
@@ -181,6 +251,18 @@ pub struct Row {
     /// The cells that start in this row, in grid order from the left. A grid slot that a cell
     /// from a row above covers through [`Cell::rows`] has no cell in this row.
     pub cells: Vec<Cell>,
+    /// The height of the row, in twentieths of a point. `None` for the automatic height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// A row that repeats as the header of every page the table spans.
+    #[serde(skip_serializing_if = "crate::model::Row::is_not_header")]
+    pub is_header: bool,
+}
+
+impl Row {
+    pub(crate) fn is_not_header(value: &bool) -> bool {
+        !*value
+    }
 }
 
 /// A table cell.
@@ -195,6 +277,44 @@ pub struct Cell {
     /// cell that continues a vertical merge is not in [`Row::cells`]: the cell that starts the
     /// merge counts it here.
     pub rows: u32,
+    /// The width of the cell, in twentieths of a point. `None` for the automatic width.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    /// The inner margin of the cell, in twentieths of a point. `None` for the table default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<u32>,
+    /// The shading of the cell, as a hexadecimal color such as `"#FF0000"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading: Option<String>,
+    /// The vertical alignment of the cell's content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertical_align: Option<VerticalAlign>,
+}
+
+impl Default for Cell {
+    fn default() -> Self {
+        Self {
+            blocks: Vec::new(),
+            columns: 1,
+            rows: 1,
+            width: None,
+            padding: None,
+            shading: None,
+            vertical_align: None,
+        }
+    }
+}
+
+/// The vertical alignment of a table cell's content.
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum VerticalAlign {
+    /// At the top.
+    Top,
+    /// In the middle.
+    Center,
+    /// At the bottom.
+    Bottom,
 }
 
 /// Inline content of a paragraph.
@@ -290,7 +410,7 @@ pub enum PageFormat {
 }
 
 /// The emphasis of a run of text.
-#[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TextStyle {
     /// Bold.
@@ -311,6 +431,23 @@ pub struct TextStyle {
     pub small_caps: bool,
     /// Inline code.
     pub code: bool,
+    /// The size of the text, in half-points, such as 24 for 12 pt. `None` for the inherited
+    /// size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u32>,
+    /// The font family, such as `"Calibri"`. `None` for the inherited family.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// The color of the text, as a hexadecimal color such as `"#FF0000"`. `None` for the
+    /// inherited color.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The background of the text, as a hexadecimal color. `None` for no shading.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading: Option<String>,
+    /// The extra space between letters, in twentieths of a point. `None` for the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letter_spacing: Option<i32>,
 }
 
 /// Where a run sits relative to the baseline.
@@ -391,6 +528,37 @@ pub struct Section {
     pub chapter_level: Option<u8>,
     /// The character between the chapter number and the page number, or `None` for a hyphen.
     pub chapter_separator: Option<char>,
+    /// The width of the section's pages, in twentieths of a point. `None` for Letter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_width: Option<u32>,
+    /// The height of the section's pages, in twentieths of a point. `None` for Letter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_height: Option<u32>,
+    /// The top margin, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_top: Option<u32>,
+    /// The bottom margin, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_bottom: Option<u32>,
+    /// The left margin, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_left: Option<u32>,
+    /// The right margin, in twentieths of a point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_right: Option<u32>,
+    /// The orientation of the section's pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<Orientation>,
+}
+
+/// The orientation of a section's pages.
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Orientation {
+    /// Portrait.
+    Portrait,
+    /// Landscape.
+    Landscape,
 }
 
 /// Where a section starts relative to the section before.

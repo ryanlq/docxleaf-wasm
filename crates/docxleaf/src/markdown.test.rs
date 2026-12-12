@@ -33,7 +33,11 @@ fn link(target: &str, inlines: Vec<Inline>) -> Inline {
 }
 
 fn paragraph(role: Role, inlines: Vec<Inline>) -> Block {
-    Block::Paragraph(Paragraph { role, inlines })
+    Block::Paragraph(Paragraph {
+        role,
+        inlines,
+        ..Default::default()
+    })
 }
 
 fn body(text: &str) -> Block {
@@ -57,6 +61,7 @@ fn spanning(text: &str, columns: u32, rows: u32) -> Cell {
         blocks: vec![body(text)],
         columns,
         rows,
+        ..Default::default()
     }
 }
 
@@ -65,6 +70,7 @@ fn cell(blocks: Vec<Block>, columns: u32) -> Cell {
         blocks,
         columns,
         rows: 1,
+        ..Default::default()
     }
 }
 
@@ -73,11 +79,17 @@ fn text_cell(text: &str) -> Cell {
 }
 
 fn row(cells: Vec<Cell>) -> Row {
-    Row { cells }
+    Row {
+        cells,
+        ..Default::default()
+    }
 }
 
 fn table(rows: Vec<Row>) -> Table {
-    Table { rows }
+    Table {
+        rows,
+        ..Default::default()
+    }
 }
 
 fn note(blocks: Vec<Block>) -> Note {
@@ -341,7 +353,7 @@ fn whitespace_only_run_gets_no_delimiters() {
     let bold = style(true, false, false);
     assert_eq!(
         render_inlines(vec![
-            styled("a", bold),
+            styled("a", bold.clone()),
             styled(" ", style(false, true, false)),
             styled("b", bold)
         ]),
@@ -353,7 +365,11 @@ fn whitespace_only_run_gets_no_delimiters() {
 fn adjacent_equal_styles_are_merged() {
     let bold = style(true, false, false);
     assert_eq!(
-        render_inlines(vec![styled("a", bold), styled("b", bold), plain("c")]),
+        render_inlines(vec![
+            styled("a", bold.clone()),
+            styled("b", bold),
+            plain("c")
+        ]),
         "**ab**c\n"
     );
 }
@@ -921,11 +937,13 @@ fn a_span_with_several_lines_or_a_table_shows_once() {
         blocks: vec![body("a"), body("b")],
         columns: 2,
         rows: 1,
+        ..Default::default()
     };
     let nested = Cell {
         blocks: vec![Block::Table(table(vec![row(vec![text_cell("t")])]))],
         columns: 1,
         rows: 2,
+        ..Default::default()
     };
     let blocks = vec![Block::Table(table(vec![
         row(vec![lines, nested]),
@@ -1962,7 +1980,9 @@ fn code_in_a_table_cell_escapes_pipes() {
                 vec![body_of(vec![styled("a|b", code_style())]), code_of("c|d")],
                 1,
             )],
+            ..Default::default()
         }],
+        ..Default::default()
     };
 
     let text = render_blocks_of(vec![Block::Table(table)]);
@@ -2229,6 +2249,7 @@ fn a_cell_with_a_list_is_not_repeated_as_a_label() {
         blocks: vec![bullet(0, "x")],
         columns: 1,
         rows: 2,
+        ..Default::default()
     };
     let text = render_blocks(vec![nested(vec![
         row(vec![tall, text_cell("a")]),
@@ -2274,14 +2295,10 @@ fn many_periods_after_a_long_number_render_in_one_pass() {
     assert_eq!(output, format!("{text}\n"));
 }
 
-
 #[test]
-
 #[test]
-
 #[test]
 fn tmp_debug4() {
     let latex = r"\frac{(1)\left(550\times{10}^{-6} \text{mm}\right)}{2.5 \text{mm}}";
     println!("OUT=[{}]", super::latex_to_plain(latex));
 }
-

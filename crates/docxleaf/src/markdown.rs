@@ -3,8 +3,6 @@ use std::collections::HashMap;
 use std::mem;
 
 use crate::model::Block;
-use crate::options::ImageStrategy;
-use crate::options::RenderFlags;
 use crate::model::Cell;
 use crate::model::Comment;
 use crate::model::Document;
@@ -24,6 +22,8 @@ use crate::model::Table;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::numbering::format_number;
+use crate::options::ImageStrategy;
+use crate::options::RenderFlags;
 
 use self::cell_list::CellList;
 
@@ -728,7 +728,11 @@ fn render_block(block: &Block, lists: &mut Layout, flags: RenderFlags) -> Option
     rendered
 }
 
-fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout, flags: RenderFlags) -> Option<(String, Kind)> {
+fn render_paragraph(
+    paragraph: &Paragraph,
+    lists: &mut Layout,
+    flags: RenderFlags,
+) -> Option<(String, Kind)> {
     match &paragraph.role {
         Role::Continuation { depth } if let Some(width) = lists.column_of(*depth) => {
             let context = Context {
@@ -1175,21 +1179,31 @@ fn render_note(index: usize, note: &Note, heading_shift: u8, flags: RenderFlags)
     definition(&label, rendered, Vec::new())
 }
 
-fn render_comment(index: usize, comment: &Comment, heading_shift: u8, flags: RenderFlags) -> (String, bool) {
+fn render_comment(
+    index: usize,
+    comment: &Comment,
+    heading_shift: u8,
+    flags: RenderFlags,
+) -> (String, bool) {
     let label = format!("[^c{}]:", index.saturating_add(1));
     let author = if comment.resolved && !comment.author.is_empty() {
         format!("{} (resolved)", escape(&comment.author, false, false))
     } else {
         escape(&comment.author, false, false)
     };
-    let rendered = with_author(&author, render_blocks(&comment.blocks, heading_shift, flags));
+    let rendered = with_author(
+        &author,
+        render_blocks(&comment.blocks, heading_shift, flags),
+    );
     let replies = comment
         .replies
         .iter()
         .filter_map(|reply| {
             let author = escape(&reply.author, false, false);
             let mut parts = Blocks::default();
-            for (text, kind) in with_author(&author, render_blocks(&reply.blocks, heading_shift, flags)) {
+            for (text, kind) in
+                with_author(&author, render_blocks(&reply.blocks, heading_shift, flags))
+            {
                 parts.push(&text, kind);
             }
             (!parts.is_empty()).then(|| parts.take())
@@ -1318,7 +1332,7 @@ fn flatten<'t>(
 ) {
     for inline in inlines {
         match inline {
-            Inline::Text { text, style } => push_text(text, *style, pieces),
+            Inline::Text { text, style } => push_text(text, style.clone(), pieces),
             Inline::LineBreak => pieces.push(Piece::Break),
             Inline::Ruby { base, reading } => {
                 let in_table = context.mode == Mode::Cell;
@@ -1373,7 +1387,7 @@ fn push_text<'t>(text: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
     };
     let mut rest = text;
     while let Some(at) = rest.find(['\r', '\n']) {
-        push_segment(rest.get(..at).unwrap_or_default(), style, pieces);
+        push_segment(rest.get(..at).unwrap_or_default(), style.clone(), pieces);
         pieces.push(Piece::Break);
         let after = rest.get(at..).unwrap_or_default();
         let ending = if after.starts_with("\r\n") { 2 } else { 1 };
@@ -1399,6 +1413,55 @@ fn push_segment<'t>(segment: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'
         text: Cow::Borrowed(segment),
         style,
     });
+}
+
+/// A run of text as inline HTML, when the style carries anything a plain run does not.
+/// With no style to write, or when styles are off, this is the text itself, so the
+/// default rendering stays byte-for-byte the plain Markdown.
+fn style_span(text: &str, style: &TextStyle, in_table: bool) -> String {
+    let mut decls = Vec::new();
+    if style.bold {
+        decls.push("font-weight:bold".to_string());
+    }
+    if style.italic {
+        decls.push("font-style:italic".to_string());
+    }
+    if style.strike {
+        decls.push("text-decoration:line-through".to_string());
+    }
+    if style.underline {
+        decls.push("text-decoration:underline".to_string());
+    }
+    if let Some(size) = style.font_size {
+        decls.push(format!("font-size:{}pt", size / 2));
+    }
+    if let Some(font) = &style.font_family {
+        decls.push(format!(
+            "font-family:\"{}\"",
+            font.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    if let Some(color) = &style.color {
+        decls.push(format!("color:{color}"));
+    }
+    let background = style
+        .shading
+        .clone()
+        .or_else(|| style.highlight.then(|| "FFFF00".to_string()));
+    if let Some(background) = background {
+        decls.push(format!("background-color:{background}"));
+    }
+    if let Some(spacing) = style.letter_spacing {
+        decls.push(format!("letter-spacing:{}pt", spacing as f64 / 20.0));
+    }
+    if decls.is_empty() {
+        return escape(text, in_table, false);
+    }
+    format!(
+        "<span style=\"{}\">{}</span>",
+        decls.join(";"),
+        escape(text, in_table, false)
+    )
 }
 
 fn is_blank(piece: &Piece) -> bool {
@@ -1442,7 +1505,11 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
     let mut skip_space = false;
     let mut break_at = None;
     let mut after_display = false;
+    let mut pending: Option<(TextStyle, String)> = None;
     for piece in pieces {
+        if let Some((style, text)) = pending.take() {
+            out.push_str(&style_span(&text, &style, in_table));
+        }
         if after_display {
             match piece {
                 Piece::Break => continue,
@@ -1458,7 +1525,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
         }
         match piece {
             Piece::Text { text, style } => {
-                let mut style = *style;
+                let mut style = style.clone();
                 if context.mode == Mode::Heading {
                     // A heading already reads as emphasized through its hashes; bold
                     // inside it only adds noise.
@@ -1477,6 +1544,18 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 let core = text.trim();
                 if core.is_empty() {
                     out.push_str(text);
+                    continue;
+                }
+                if context.flags.include_styles {
+                    match &pending {
+                        Some((previous, _)) if *previous == style => {
+                            pending.as_mut().unwrap().1.push_str(core);
+                        }
+                        _ => {
+                            pending = Some((style, core.to_string()));
+                            at_line_start = false;
+                        }
+                    }
                     continue;
                 }
                 let lead_length = text.len().saturating_sub(text.trim_start().len());
@@ -1551,6 +1630,9 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 after_display = true;
             }
         }
+    }
+    if let Some((style, text)) = pending {
+        out.push_str(&style_span(&text, &style, in_table));
     }
     out
 }

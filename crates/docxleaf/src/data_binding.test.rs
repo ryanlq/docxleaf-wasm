@@ -10,7 +10,10 @@ const STORE: &str = "{11111111-2222-3333-4444-555555555555}";
 const CORE: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
 
 fn docx(body: &str, item: &str) -> String {
-    read(&package(body, item, true)).unwrap().to_markdown(crate::options::RenderFlags::default()).text
+    read(&package(body, item, true))
+        .unwrap()
+        .to_markdown(crate::options::RenderFlags::default())
+        .text
 }
 
 fn package(body: &str, item: &str, item_properties: bool) -> Vec<u8> {

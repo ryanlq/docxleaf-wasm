@@ -354,6 +354,7 @@ pub(crate) enum PartKind {
     Footer,
     DiagramData,
     Chart,
+    Theme,
 }
 
 impl PartKind {
@@ -370,6 +371,7 @@ impl PartKind {
             Self::Footer => (Ns::W, "ftr"),
             Self::DiagramData => (Ns::Diagram, "dataModel"),
             Self::Chart => (Ns::Chart, "chartSpace"),
+            Self::Theme => (Ns::A, "theme"),
         }
     }
 
@@ -394,6 +396,7 @@ impl PartKind {
             Self::Footer => "footer",
             Self::DiagramData => "diagramData",
             Self::Chart => "chart",
+            Self::Theme => "theme",
         }
     }
 }

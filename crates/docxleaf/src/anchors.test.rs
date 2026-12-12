@@ -21,6 +21,7 @@ fn paragraph(inlines: Vec<Inline>) -> Block {
     Block::Paragraph(Paragraph {
         role: Role::Body,
         inlines,
+        ..Default::default()
     })
 }
 
@@ -99,6 +100,7 @@ fn anchors_in_code_lines_move_before_their_code_block() {
         Block::Paragraph(Paragraph {
             role: Role::Code,
             inlines,
+            ..Default::default()
         })
     };
     let mut document = Document {

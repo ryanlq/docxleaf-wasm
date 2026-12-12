@@ -24,6 +24,9 @@ pub struct RenderFlags {
     pub emit_math_blocks: bool,
     /// How pictures are written.
     pub image_strategy: ImageStrategy,
+    /// Whether styled text is written as inline HTML, such as
+    /// `<span style="color:#FF0000;font-size:14pt">text</span>`.
+    pub include_styles: bool,
 }
 
 impl Default for RenderFlags {
@@ -31,6 +34,7 @@ impl Default for RenderFlags {
         RenderFlags {
             emit_math_blocks: true,
             image_strategy: ImageStrategy::RelativePath,
+            include_styles: false,
         }
     }
 }
@@ -55,6 +59,7 @@ pub struct Options {
     pub(crate) emit_math_blocks: bool,
     pub(crate) trim: bool,
     pub(crate) normalize_ligatures: bool,
+    pub(crate) include_styles: bool,
 }
 
 impl Default for Options {
@@ -69,6 +74,7 @@ impl Default for Options {
             emit_math_blocks: true,
             trim: false,
             normalize_ligatures: false,
+            include_styles: false,
         }
     }
 }
@@ -127,6 +133,15 @@ impl Options {
     #[must_use]
     pub fn normalize_ligatures(mut self, normalize: bool) -> Self {
         self.normalize_ligatures = normalize;
+        self
+    }
+
+    /// Whether styled text is written as inline HTML, such as
+    /// `<span style="color:#FF0000;font-size:14pt">text</span>`. Off by default, which keeps
+    /// the plain Markdown rendering.
+    #[must_use]
+    pub fn include_styles(mut self, include: bool) -> Self {
+        self.include_styles = include;
         self
     }
 }

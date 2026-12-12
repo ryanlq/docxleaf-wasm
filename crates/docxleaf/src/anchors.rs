@@ -83,6 +83,7 @@ fn flush_code_run(blocks: &mut Vec<Block>, run: &mut Vec<Block>, anchors: &mut V
         blocks.push(Block::Paragraph(Paragraph {
             role: Role::Body,
             inlines: mem::take(anchors),
+            ..Default::default()
         }));
     }
     blocks.append(run);

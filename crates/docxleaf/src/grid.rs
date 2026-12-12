@@ -128,11 +128,15 @@ impl TableBuild {
                     blocks,
                     columns,
                     rows: 1,
+                    ..Default::default()
                 });
             }
             rows.push(row);
         }
-        (!rows.is_empty()).then_some(Table { rows })
+        (!rows.is_empty()).then_some(Table {
+            rows,
+            ..Default::default()
+        })
     }
 }
 

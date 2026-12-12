@@ -80,11 +80,11 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
     let flags = RenderFlags {
         emit_math_blocks: options.emit_math_blocks,
         image_strategy: options.image_strategy,
+        include_styles: options.include_styles,
     };
     // The embed_images builder of the upstream project asks for the same thing as the
     // Embedded strategy.
-    let embed = options.embed_images
-        || options.image_strategy == ImageStrategy::Embedded;
+    let embed = options.embed_images || options.image_strategy == ImageStrategy::Embedded;
     if doc::is_word_document(bytes) {
         let document = doc::read(bytes, &options.limits, embed)?;
         let rendered = document.to_markdown(flags);

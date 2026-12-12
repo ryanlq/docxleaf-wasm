@@ -2,17 +2,25 @@ use super::*;
 use crate::error::ErrorKind;
 use crate::fixture::docx;
 use crate::fixture::docx_with;
+use crate::model::{
+    Alignment, Block, Document, Inline, Orientation, Paragraph, Table, TextStyle, VerticalAlign,
+};
+use crate::options::RenderFlags;
 
 fn read_docx(bytes: &[u8]) -> Document {
     crate::fixture::read(bytes).unwrap()
 }
 
 fn markdown(body: &str) -> String {
-    read_docx(&docx(body)).to_markdown(crate::options::RenderFlags::default()).text
+    read_docx(&docx(body))
+        .to_markdown(crate::options::RenderFlags::default())
+        .text
 }
 
 fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
-    read_docx(&docx_with(body, parts)).to_markdown(crate::options::RenderFlags::default()).text
+    read_docx(&docx_with(body, parts))
+        .to_markdown(crate::options::RenderFlags::default())
+        .text
 }
 
 fn p(text: &str) -> String {
@@ -138,7 +146,9 @@ fn a_page_break_before_any_text_keeps_the_heading() {
     let document = read_docx(&docx_with(&(p("intro") + body), &[("styles", STYLES)]));
 
     assert_eq!(
-        document.to_markdown(crate::options::RenderFlags::default()).text,
+        document
+            .to_markdown(crate::options::RenderFlags::default())
+            .text,
         "<!-- page 1 -->\n\nintro\n\n<!-- page 2 -->\n\n# Chapter\n"
     );
 }
@@ -166,7 +176,9 @@ fn footnotes_and_endnotes_are_numbered_by_first_reference() {
     assert_eq!(document.notes.len(), 2);
     assert_eq!(document.notes[0].kind, NoteKind::Endnote);
     assert_eq!(
-        document.to_markdown(crate::options::RenderFlags::default()).text,
+        document
+            .to_markdown(crate::options::RenderFlags::default())
+            .text,
         "a[^1]b[^2][^2]\n\n[^1]: End.\n[^2]: Foot.\n"
     );
 }
@@ -562,7 +574,12 @@ fn a_shape_with_neither_description_nor_picture_is_dropped() {
 
     let document = read_docx(&docx(&body));
 
-    assert_eq!(document.to_markdown(crate::options::RenderFlags::default()).text, "ab\n");
+    assert_eq!(
+        document
+            .to_markdown(crate::options::RenderFlags::default())
+            .text,
+        "ab\n"
+    );
     let Block::Paragraph(paragraph) = &document.blocks[0] else {
         panic!("not a paragraph");
     };
@@ -3612,4 +3629,212 @@ fn a_heading_clears_the_body_indent_before_the_next_list() {
     ];
 
     assert_eq!(listed(&body), "intro\n\n# Part\n\n- item\n\n  note\n");
+}
+
+const STYLES_INNER: &str = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="Calibri"/></w:rPr></w:rPrDefault>
+<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:styleId="Body"><w:name w:val="Body"/><w:qFormat/><w:pPr><w:spacing w:after="200"/><w:ind w:left="360"/></w:pPr><w:rPr><w:color w:val="1F4E79"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Accent" w:basedOn="Body"><w:name w:val="Accent"/><w:pPr><w:jc w:val="right"/></w:pPr></w:style>
+<w:style w:type="character" w:styleId="StrongChar"><w:name w:val="Strong Char"/><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>"#;
+
+const THEME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office">
+<a:themeElements><a:clrScheme name="Office">
+<a:dk1><a:srgbClr val="1F4E79"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+<a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>
+<a:accent1><a:srgbClr val="2E74B5"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2>
+</a:clrScheme></a:themeElements></a:theme>"#;
+
+const THEME_RELS: &str = r#"<Relationship Id="rId-theme" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>"#;
+
+fn style_at(document: &Document) -> &TextStyle {
+    match document.blocks.first() {
+        Some(Block::Paragraph(paragraph)) => match &paragraph.inlines[0] {
+            Inline::Text { style, .. } => style,
+            _ => panic!("expected a text inline"),
+        },
+        _ => panic!("expected a paragraph block"),
+    }
+}
+fn paragraph_at(document: &Document) -> &Paragraph {
+    match document.blocks.first() {
+        Some(Block::Paragraph(paragraph)) => paragraph,
+        _ => panic!("expected a paragraph block"),
+    }
+}
+
+fn table_at(document: &Document) -> &Table {
+    match document.blocks.first() {
+        Some(Block::Table(table)) => table,
+        _ => panic!("expected a table block"),
+    }
+}
+
+#[test]
+fn style_fidelity_run_direct_formatting() {
+    let body = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Body"/></w:pPr>
+<w:r><w:rPr><w:rFonts w:ascii="Consolas"/><w:color w:val="FF0000"/><w:sz w:val="28"/><w:shd w:val="clear" w:fill="FFFF00"/><w:spacing w:val="20"/></w:rPr><w:t>direct</w:t></w:r></w:p>"#
+    );
+    let document = read_docx(&docx_with(&body, &[("styles", STYLES_INNER)]));
+    let paragraph = paragraph_at(&document);
+    let style = style_at(&document);
+    assert_eq!(style.font_family.as_deref(), Some("Consolas"));
+    assert_eq!(style.font_size, Some(28));
+    assert_eq!(style.color.as_deref(), Some("#FF0000"));
+    assert_eq!(style.shading.as_deref(), Some("#FFFF00"));
+    assert_eq!(style.letter_spacing, Some(20));
+}
+
+#[test]
+fn style_fidelity_run_inherits_style_then_docdefaults() {
+    let body =
+        "<w:p><w:pPr><w:pStyle w:val=\"Body\"/></w:pPr><w:r><w:t>inherited</w:t></w:r></w:p>";
+    let document = read_docx(&docx_with(body, &[("styles", STYLES_INNER)]));
+    let style = style_at(&document);
+    assert_eq!(style.font_size, Some(22));
+    assert_eq!(style.font_family.as_deref(), Some("Calibri"));
+    assert_eq!(style.color.as_deref(), Some("#1F4E79"));
+}
+
+#[test]
+fn style_fidelity_run_style_chain_overrides_docdefault() {
+    let body = "<w:p><w:pPr><w:pStyle w:val=\"Accent\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"40\"/></w:rPr><w:t>t</w:t></w:r></w:p>";
+    let document = read_docx(&docx_with(body, &[("styles", STYLES_INNER)]));
+    let style = style_at(&document);
+    assert_eq!(style.font_size, Some(40));
+}
+
+#[test]
+fn style_fidelity_theme_colors_resolve() {
+    let body =
+        "<w:p><w:r><w:rPr><w:color w:themeColor=\"accent1\"/></w:rPr><w:t>t</w:t></w:r></w:p>";
+    let parts = [
+        ("styles", STYLES_INNER),
+        ("rels", THEME_RELS),
+        ("word/theme/theme1.xml", THEME_XML),
+    ];
+    let document = read_docx(&docx_with(body, &parts));
+    let style = style_at(&document);
+    assert_eq!(style.color.as_deref(), Some("#2E74B5"));
+}
+
+#[test]
+fn style_fidelity_theme_sysclr_falls_back_to_lastclr() {
+    let body = "<w:p><w:r><w:rPr><w:color w:themeColor=\"lt1\"/></w:rPr><w:t>t</w:t></w:r></w:p>";
+    let parts = [
+        ("styles", STYLES_INNER),
+        ("rels", THEME_RELS),
+        ("word/theme/theme1.xml", THEME_XML),
+    ];
+    let document = read_docx(&docx_with(body, &parts));
+    let style = style_at(&document);
+    assert_eq!(style.color.as_deref(), Some("#FFFFFF"));
+}
+
+#[test]
+fn style_fidelity_paragraph_format() {
+    let body = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Body"/><w:jc w:val="center"/><w:spacing w:before="120" w:after="60" w:line="360" w:lineRule="auto"/><w:ind w:left="720" w:right="360" w:firstLine="240"/></w:pPr><w:r><w:t>t</w:t></w:r></w:p>"#
+    );
+    let document = read_docx(&docx_with(&body, &[("styles", STYLES_INNER)]));
+    let paragraph = paragraph_at(&document);
+    assert_eq!(paragraph.alignment, Alignment::Center);
+    assert_eq!(paragraph.space_before, Some(120));
+    assert_eq!(paragraph.space_after, Some(60));
+    assert_eq!(paragraph.line_height, Some(360));
+    assert_eq!(paragraph.indent_left, Some(720));
+    assert_eq!(paragraph.indent_right, Some(360));
+    assert_eq!(paragraph.indent_first_line, Some(240));
+}
+
+#[test]
+fn style_fidelity_style_chain_format_wins_over_docdefault() {
+    let body = "<w:p><w:pPr><w:pStyle w:val=\"Body\"/></w:pPr><w:r><w:t>t</w:t></w:r></w:p>";
+    let document = read_docx(&docx_with(body, &[("styles", STYLES_INNER)]));
+    let paragraph = paragraph_at(&document);
+    assert_eq!(paragraph.space_after, Some(200));
+    assert_eq!(paragraph.line_height, Some(259));
+    assert_eq!(paragraph.indent_left, Some(360));
+}
+
+#[test]
+fn style_fidelity_table_layout() {
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:jc w:val="center"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>
+<w:tr><w:trPr><w:trHeight w:val="567"/><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/><w:tcMar><w:left w:w="57" w:type="dxa"/><w:top w:w="57" w:type="dxa"/></w:tcMar><w:shd w:val="clear" w:fill="EEEEEE"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:t>h</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+    );
+    let document = read_docx(&docx(&body));
+    let table = table_at(&document);
+    assert_eq!(table.width, Some(5000));
+    assert_eq!(table.alignment, Some(Alignment::Center));
+    assert_eq!(table.cell_margin, Some(108));
+    let row = &table.rows[0];
+    assert!(row.is_header);
+    assert_eq!(row.height, Some(567));
+    let cell = &row.cells[0];
+    assert_eq!(cell.width, Some(2400));
+    assert_eq!(cell.padding, Some(57));
+    assert_eq!(cell.shading.as_deref(), Some("#EEEEEE"));
+    assert_eq!(cell.vertical_align, Some(VerticalAlign::Center));
+}
+
+#[test]
+fn style_fidelity_section_layout() {
+    let body = "<w:p><w:r><w:t>t</w:t></w:r></w:p><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\" w:orient=\"landscape\"/><w:pgMar w:top=\"1440\" w:right=\"1800\" w:bottom=\"1440\" w:left=\"1800\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr>";
+    let document = read_docx(&docx(body));
+    let section = &document.sections[0];
+    assert_eq!(section.page_width, Some(11906));
+    assert_eq!(section.page_height, Some(16838));
+    assert_eq!(section.orientation, Some(Orientation::Landscape));
+    assert_eq!(section.margin_top, Some(1440));
+    assert_eq!(section.margin_right, Some(1800));
+    assert_eq!(section.margin_bottom, Some(1440));
+    assert_eq!(section.margin_left, Some(1800));
+}
+
+#[test]
+fn style_fidelity_styles_absent_keeps_defaults() {
+    let body = "<w:p><w:r><w:t>t</w:t></w:r></w:p>";
+    let document = read_docx(&docx(body));
+    let paragraph = paragraph_at(&document);
+    assert_eq!(paragraph.alignment, Alignment::Left);
+    assert_eq!(paragraph.space_before, None);
+    assert_eq!(style_at(&document).font_size, None);
+    assert_eq!(style_at(&document).font_family, None);
+}
+
+#[test]
+fn style_fidelity_markdown_includes_style_spans() {
+    let body = "<w:p><w:r><w:rPr><w:b/><w:color w:val=\"7030A0\"/><w:sz w:val=\"30\"/></w:rPr><w:t>styled</w:t></w:r></w:p>";
+    let flags = RenderFlags {
+        include_styles: true,
+        ..RenderFlags::default()
+    };
+    let text = read_docx(&docx(body)).to_markdown(flags).text;
+    assert!(
+        text.contains(
+            "<span style=\"font-weight:bold;font-size:15pt;color:#7030A0\">styled</span>"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn style_fidelity_markdown_without_styles_is_plain() {
+    let body =
+        "<w:p><w:r><w:rPr><w:b/><w:color w:val=\"7030A0\"/></w:rPr><w:t>styled</w:t></w:r></w:p>";
+    let text = markdown(&body);
+    assert_eq!(text, "**styled**\n");
+}
+
+#[test]
+fn style_fidelity_markdown_style_span_merges_adjacent_runs() {
+    let body = "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>a</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>b</w:t></w:r></w:p>";
+    let flags = RenderFlags {
+        include_styles: true,
+        ..RenderFlags::default()
+    };
+    let text = read_docx(&docx(body)).to_markdown(flags).text;
+    assert_eq!(text, "<span style=\"font-weight:bold\">ab</span>\n");
 }

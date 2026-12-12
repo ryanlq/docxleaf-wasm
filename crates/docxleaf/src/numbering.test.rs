@@ -15,6 +15,7 @@ fn styles(body: &str) -> Styles {
         crate::fixture::parse_xml(xml.as_bytes(), &Limits::default())
             .unwrap()
             .root(),
+        &HashMap::new(),
     )
 }
 
